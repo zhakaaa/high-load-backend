@@ -16,3 +16,7 @@ sis 2 draft/
 **/step5_benchmark_*.csv
 **/step5_benchmark_report.pdf
 **/step5_*.png
+
+# SIS 3: local PostgreSQL clusters and benchmark output
+sis3/
+sis3_runtime/
