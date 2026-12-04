@@ -1,0 +1,41 @@
+[
+ {
+  "mode": "none",
+  "l1_hit_pct": 0.0,
+  "redis_hit_pct": 0.0,
+  "db_reads": 45679,
+  "db_reads_per_s": 761.3166666666667,
+  "shed_503": 0,
+  "postgres_cpu_m": 68.0,
+  "api_cpu_m": 326.90909090909093,
+  "read_p95": 0.7275733999999998,
+  "read_p99": 1.0117403199999997,
+  "read_err_pct": 0
+ },
+ {
+  "mode": "redis",
+  "l1_hit_pct": 0.0,
+  "redis_hit_pct": 80.3078750228394,
+  "db_reads": 8617,
+  "db_reads_per_s": 143.61666666666667,
+  "shed_503": 166,
+  "postgres_cpu_m": 33.0,
+  "api_cpu_m": 279.54545454545456,
+  "read_p95": 47.113905749999866,
+  "read_p99": 802.5480298499998,
+  "read_err_pct": 0.3573379461034231
+ },
+ {
+  "mode": "l1+redis",
+  "l1_hit_pct": 77.31372764183035,
+  "redis_hit_pct": 3.085701744760233,
+  "db_reads": 8931,
+  "db_reads_per_s": 148.85,
+  "shed_503": 0,
+  "postgres_cpu_m": 51.63636363636363,
+  "api_cpu_m": 363.3636363636364,
+  "read_p95": 1.2796331999999997,
+  "read_p99": 2.02806364,
+  "read_err_pct": 0
+ }
+]

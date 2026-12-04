@@ -1,0 +1,22 @@
+[
+ {
+  "single_flight": false,
+  "clients": 150,
+  "pods": 3,
+  "db_reads": 30,
+  "coalesced": 0,
+  "shed_503": 90,
+  "p99_ms": 114.31360106,
+  "errors_pct": 60.0
+ },
+ {
+  "single_flight": true,
+  "clients": 150,
+  "pods": 3,
+  "db_reads": 3,
+  "coalesced": 117,
+  "shed_503": 0,
+  "p99_ms": 64.43316905,
+  "errors_pct": 0
+ }
+]

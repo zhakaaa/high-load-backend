@@ -1,0 +1,150 @@
+# Postgres, Redis and Kafka for SIS 4. Single replicas with ephemeral storage: this is a lab cluster,
+# the point is the application tier. Production would use StatefulSets with volumes and replicas (SIS 3).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pastebin
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: pastebin
+data:
+  init.sql: |
+    CREATE TABLE snippets (
+        id          varchar(8)   PRIMARY KEY,
+        content     text         NOT NULL,
+        title       varchar(200),
+        language    varchar(32)  NOT NULL DEFAULT 'plaintext',
+        size_bytes  integer      NOT NULL CHECK (size_bytes BETWEEN 1 AND 1048576),
+        created_at  timestamptz  NOT NULL DEFAULT now(),
+        expires_at  timestamptz  NOT NULL
+    );
+    CREATE INDEX snippets_expires_idx ON snippets (expires_at);
+    CREATE TABLE idempotency_keys (
+        key         uuid         PRIMARY KEY,
+        response    jsonb        NOT NULL,
+        created_at  timestamptz  NOT NULL DEFAULT now()
+    );
+    CREATE TABLE snippet_views (
+        id          varchar(8)   PRIMARY KEY,
+        views       bigint       NOT NULL,
+        updated_at  timestamptz  NOT NULL
+    );
+    -- 100 000 snippets with predictable ids k0000001 ... k0100000 so the load test can address them
+    INSERT INTO snippets (id, content, title, language, size_bytes, expires_at)
+    SELECT 'k' || lpad(i::text, 7, '0'), c, 'seed ' || i, 'plaintext', octet_length(c),
+           now() + interval '1 day' + random() * interval '29 days'
+    FROM (SELECT i, repeat(md5(i::text), 16 + (random() * 48)::int) AS c
+          FROM generate_series(1, 100000) AS i) s;
+    VACUUM ANALYZE;
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: pastebin
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          args: ["-c", "max_connections=100", "-c", "shared_buffers=256MB", "-c", "synchronous_commit=on"]
+          env:
+            - {name: POSTGRES_DB, value: pastebin}
+            - {name: POSTGRES_USER, value: pastebin}
+            - {name: POSTGRES_PASSWORD, value: pastebin}        # lab-only credential inside the cluster
+          ports: [{containerPort: 5432}]
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-h", "127.0.0.1", "-U", "pastebin", "-d", "pastebin"]}
+            periodSeconds: 3
+          volumeMounts: [{name: init, mountPath: /docker-entrypoint-initdb.d}]
+      volumes: [{name: init, configMap: {name: postgres-init}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: pastebin}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: pastebin
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          args: ["--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lfu", "--save", "", "--appendonly", "no"]
+          ports: [{containerPort: 6379}]
+          resources:
+            requests: {cpu: 200m, memory: 128Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          readinessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis, namespace: pastebin}
+spec:
+  selector: {app: redis}
+  ports: [{port: 6379}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  namespace: pastebin
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: kafka}}
+  template:
+    metadata: {labels: {app: kafka}}
+    spec:
+      enableServiceLinks: false          # otherwise KAFKA_PORT=tcp://... is injected and breaks the image
+      containers:
+        - name: kafka
+          image: apache/kafka:3.9.1
+          env:
+            - {name: KAFKA_NODE_ID, value: "1"}
+            - {name: KAFKA_PROCESS_ROLES, value: "broker,controller"}
+            - {name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093"}
+            - {name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka:9092"}
+            - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER}
+            - {name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"}
+            - {name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093"}
+            - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1"}
+            - {name: KAFKA_NUM_PARTITIONS, value: "6"}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xmx512m -Xms512m"}
+          ports: [{containerPort: 9092}]
+          resources:
+            requests: {cpu: 300m, memory: 768Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            tcpSocket: {port: 9092}
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kafka, namespace: pastebin}
+spec:
+  selector: {app: kafka}
+  ports: [{port: 9092}]

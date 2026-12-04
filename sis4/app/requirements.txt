@@ -1,0 +1,6 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+psycopg[binary]==3.2.9
+psycopg-pool==3.2.6
+redis==5.2.1
+confluent-kafka==2.10.0
